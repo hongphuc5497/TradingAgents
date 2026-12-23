@@ -20,13 +20,13 @@ import os
 import platform
 import posixpath
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 try:
     import fcntl  # POSIX
@@ -58,7 +58,7 @@ TOOL_VERSION = "0.6.0"
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def emit(payload: dict[str, Any], exit_code: int = 0) -> None:
@@ -289,7 +289,7 @@ def active_task() -> dict[str, Any] | None:
 
 def task_age_hours(task: dict[str, Any]) -> float:
     started = datetime.fromisoformat(task["started_at"])
-    return (datetime.now(timezone.utc) - started).total_seconds() / 3600
+    return (datetime.now(UTC) - started).total_seconds() / 3600
 
 
 def claims_payload() -> dict[str, Any]:
@@ -449,7 +449,7 @@ def build_task_payload(
     out_of_scope: list[str] | None = None,
 ) -> dict[str, Any]:
     created = now()
-    task_id = f"{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{slugify(title)}"
+    task_id = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{slugify(title)}"
     task_file = f".ai/tasks/{task_id}.md"
     return {
         "id": task_id,
@@ -543,8 +543,8 @@ def claim_age_hours(claim: dict[str, Any]) -> float:
     except (ValueError, TypeError):
         return 0.0
     if then.tzinfo is None:
-        then = then.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - then).total_seconds() / 3600
+        then = then.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - then).total_seconds() / 3600
 
 
 def claims_health(staleness_hours: float = 24.0) -> dict[str, list[dict[str, Any]]]:
@@ -772,7 +772,7 @@ def command_start(args: argparse.Namespace) -> None:
 
 def _command_start_locked(args: argparse.Namespace) -> None:
     created = now()
-    task_id = f"{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{slugify(args.title)}"
+    task_id = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{slugify(args.title)}"
     route = infer_route(args.title)
     task_file = f".ai/tasks/{task_id}.md"
     task_path = ROOT / task_file
@@ -804,7 +804,7 @@ Verification: {task["verification"]}
 
 ## Acceptance Criteria
 
-- 
+-
 
 ## Files In Scope
 
@@ -1152,9 +1152,7 @@ def command_claim(args: argparse.Namespace) -> None:
             existing = claim.get("paths", [])
             if not claims_overlap(requested, existing):
                 continue
-            if claim.get("task_id") != task["id"]:
-                conflicts.append(claim)
-            elif claim.get("owner") != owner:
+            if claim.get("task_id") != task["id"] or claim.get("owner") != owner:
                 conflicts.append(claim)
         if conflicts:
             emit({"ok": False, "error": "claim conflict", "conflicts": conflicts}, 1)
@@ -1193,7 +1191,7 @@ def command_handoff(args: argparse.Namespace) -> None:
 
 def command_delegate(args: argparse.Namespace) -> None:
     """Route a task description to the right agent and record a handoff.
-    
+
     Requires an active task. Uses route inference to pick the best owner
     unless --to is explicitly provided. Records a handoff from the current
     owner to the delegated agent.
